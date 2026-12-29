@@ -24,12 +24,20 @@ from alembic.config import Config
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
-from botguard import jobs
+from botguard import accounts, jobs
 from botguard.api.app import create_app
 from botguard.config import get_settings
 from botguard.db import get_engine, new_session
 from botguard.sample.bot import app as sample_app
 from botguard.sample.seed import ensure_agency, seed_sample
+
+ACCOUNT = {
+    "email": "owner@agency.example",
+    "password": "a long password",
+    "agency_name": "First agency",
+    "timezone": "Asia/Dhaka",
+}
+accounts.SCRYPT_N = 2**4  # Real password hashing is slow on purpose, which tests do not need.
 
 Reply = tuple[int, dict[str, str], bytes]
 BACKEND = Path(__file__).parent.parent
@@ -109,8 +117,8 @@ def fake_bot(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeBot]:
 
 
 @pytest.fixture
-def client(session: Any, monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    """The API, with background jobs run at once instead of being queued."""
+def visitor(session: Any, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    """The API for someone not signed in. Background jobs run at once instead of being queued."""
 
     class InlineQueue:
         def enqueue_call(self, job: Any, args: Any, **options: Any) -> None:
@@ -118,6 +126,13 @@ def client(session: Any, monkeypatch: pytest.MonkeyPatch) -> TestClient:
 
     monkeypatch.setattr(jobs, "get_queue", lambda name: InlineQueue())
     return TestClient(create_app(), raise_server_exceptions=False)
+
+
+@pytest.fixture
+def client(visitor: TestClient) -> TestClient:
+    """The API, signed in to the first account, which owns the built-in agency."""
+    assert visitor.post("/account", json=ACCOUNT).status_code == 201
+    return visitor
 
 
 @pytest.fixture

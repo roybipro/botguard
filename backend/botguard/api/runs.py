@@ -10,9 +10,9 @@ from sqlalchemy.orm import selectinload
 from botguard.api.deps import AgencyId, Db, OwnedBot, owned
 from botguard.jobs import enqueue, execute_run_job
 from botguard.llm.base import get_provider
-from botguard.models import Bot, Feedback, Result, Run, Verdict, now
+from botguard.models import Alert, Bot, Feedback, Result, Run, Verdict, now
 from botguard.runs import start_run
-from botguard.schemas import FeedbackIn, FeedbackOut, ResultOut, RunDetail, RunOut
+from botguard.schemas import AlertOut, FeedbackIn, FeedbackOut, ResultOut, RunDetail, RunOut
 
 router = APIRouter(tags=["runs"])
 
@@ -52,10 +52,14 @@ def get_run(
     if verdict:
         query = query.where(Result.verdict == verdict)
     results = session.scalars(query.order_by(Result.created_at, Result.id))
+    alert = session.scalar(
+        select(Alert).where(Alert.agency_id == agency_id, Alert.run_id == run.id)
+    )
     return RunDetail(
         **RunOut.model_validate(run).model_dump(),
         bot_name=session.get_one(Bot, run.bot_id).name,
         completed_questions=sum(counts.values()),
+        alert=AlertOut.model_validate(alert) if alert else None,
         counts=counts,
         results=[ResultOut.model_validate(result) for result in results],
     )

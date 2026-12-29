@@ -3,6 +3,13 @@
 export type Verdict =
   "supported" | "contradicted" | "not_found" | "correct_refusal" | "wrong_refusal" | "error";
 
+export type Account = {
+  email: string;
+  agency_name: string;
+  timezone: string;
+  wants_alerts: boolean;
+};
+
 export type Bot = {
   id: string;
   name: string;
@@ -10,6 +17,7 @@ export type Bot = {
   has_key: boolean;
   requests_per_minute: number;
   is_sample: boolean;
+  nightly: boolean;
   drafting_status: "idle" | "working" | "failed";
   drafting_error: string | null;
 };
@@ -40,6 +48,7 @@ export type Run = {
   total_questions: number;
   checker_version: string;
   error: string | null;
+  night: string | null;
   created_at: string;
 };
 
@@ -60,6 +69,7 @@ export type Result = {
 
 export type RunDetail = Run & {
   bot_name: string;
+  alert: { subject: string; sent_at: string | null; error: string | null } | null;
   completed_questions: number;
   counts: Partial<Record<Verdict, number>>;
   results: Result[];
@@ -68,4 +78,7 @@ export type RunDetail = Run & {
 export type Meta = {
   llm_provider: "offline" | "anthropic";
   llm_model: string | null;
+  email: "off" | "test" | "on";
+  has_accounts: boolean;
+  sign_up_open: boolean;
 };

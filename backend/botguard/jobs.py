@@ -17,6 +17,7 @@ from botguard.errors import UserError
 from botguard.llm.base import get_provider
 from botguard.models import Bot, Document, DocumentStatus, DraftingStatus
 from botguard.runs import RUN_TIMEOUT, STOPPED, execute_run, fail_run
+from botguard.sample.seed import seed_sample
 
 # Separate queues, so that a long document cannot hold up a test run.
 TESTS = "tests"
@@ -49,6 +50,11 @@ def execute_run_job(run_id: str) -> None:
     execute_run(new_session, get_provider(), get_settings(), uuid.UUID(run_id))
 
 
+def add_sample_job(agency_id: str) -> None:
+    with new_session() as session:
+        seed_sample(session, get_settings(), uuid.UUID(agency_id))
+
+
 def record_failure(job: Any, connection: Any, kind: Any, error: Any, traceback: Any) -> None:
     """Show the user that a job crashed instead of leaving it “in progress”."""
     mark_failed(job.func_name.rsplit(".", 1)[-1], job.args[0])
@@ -65,7 +71,7 @@ def mark_failed(job_name: str, target: str) -> None:
                 document.status = DocumentStatus.FAILED
                 document.error = "This file could not be processed. Delete it and try again."
                 document.content = None
-        else:
+        elif job_name == draft_questions_job.__name__:
             bot = session.get(Bot, target_id)
             if bot and bot.drafting_status == DraftingStatus.WORKING:
                 bot.drafting_status = DraftingStatus.FAILED
@@ -74,7 +80,7 @@ def mark_failed(job_name: str, target: str) -> None:
 
 
 def enqueue(job: Any, target: uuid.UUID, *args: Any) -> None:
-    is_document = job is index_document_job
+    is_document = job in (index_document_job, add_sample_job)
     try:
         get_queue(DOCUMENTS if is_document else TESTS).enqueue_call(
             job,

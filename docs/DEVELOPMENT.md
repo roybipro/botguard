@@ -30,14 +30,31 @@ From `web/`: `npm run lint`, `npm run typecheck`, `npm run build`. `npm run form
 
 GitHub Actions runs all of this on every pull request. It also starts the whole system and runs `scripts/smoke.py`.
 
+## Accounts
+
+The first account takes over the built-in agency, so sign up before you give anyone else the address. To refuse other accounts, set `BOTGUARD_ALLOW_SIGN_UP=false`.
+
+If someone forgets their password, set a new one:
+
+```bash
+docker compose exec api botguard reset-password someone@agency.example
+```
+
+`scripts/smoke.py` creates the first account and deletes it again. It refuses to run on a copy that is already in use.
+
+## Send real emails
+
+Alerts go to a test inbox at <http://localhost:8025>. To send them to real people, get SMTP details from an email service, fill in the six `BOTGUARD_SMTP_*` and `BOTGUARD_EMAIL_FROM` lines in `.env`, and run `docker compose up -d`.
+
 ## Run the parts without Docker
 
-This gives faster feedback than rebuilding images. Stop the Docker versions first with `docker compose stop web api worker document-worker sample-bot`. Then start each line in its own terminal:
+This gives faster feedback than rebuilding images. Stop the Docker versions first with `docker compose stop web api worker document-worker scheduler sample-bot`. Then start each line in its own terminal:
 
 ```bash
 cd backend && uv run botguard setup && uv run botguard sample-bot
 cd backend && BOTGUARD_ALLOWED_INTERNAL_HOSTS=127.0.0.1:9000 uv run botguard api
 cd backend && BOTGUARD_ALLOWED_INTERNAL_HOSTS=127.0.0.1:9000 uv run botguard worker
+cd backend && uv run botguard scheduler
 cd web && npm run dev
 ```
 
@@ -49,7 +66,7 @@ Edit `models.py`, then from `backend/`:
 
 ```bash
 uv run alembic upgrade head
-uv run alembic revision --autogenerate -m "say what changes" --rev-id 0002
+uv run alembic revision --autogenerate -m "say what changes" --rev-id 0003
 ```
 
 Read the generated file before you commit it. A test checks that the migrations and `models.py` agree.
@@ -70,6 +87,12 @@ All are environment variables, defined in `backend/botguard/config.py`.
 | `BOTGUARD_ALLOWED_INTERNAL_HOSTS` | empty | Exact `host:port` pairs exempt from the private-address block. For the sample bot only |
 | `BOTGUARD_ALLOWED_HOSTS` | local names | Host names the API answers to |
 | `BOTGUARD_ALLOWED_ORIGINS` | empty | Other websites allowed to call the API from a browser |
+| `BOTGUARD_PUBLIC_URL` | `http://localhost:3000` | Address used in emails. If it starts with `https://`, the sign-in cookie is sent only over HTTPS |
+| `BOTGUARD_ALLOW_SIGN_UP` | `true` | Whether more accounts can be made after the first |
+| `BOTGUARD_SMTP_HOST` | empty | Email server. Empty means no email. `compose.yaml` uses the test inbox |
+| `BOTGUARD_SMTP_PORT`, `BOTGUARD_SMTP_SECURITY` | 587, `starttls` | Security is `starttls`, `tls` or `none` |
+| `BOTGUARD_SMTP_USERNAME`, `BOTGUARD_SMTP_PASSWORD` | empty | Email server sign-in |
+| `BOTGUARD_EMAIL_FROM` | a made-up address | Sender of alert emails |
 | `BOTGUARD_RUN_CONCURRENCY` | 8 | Questions in progress at once |
 | `API_URL` (web) | `http://localhost:8000` | Where the web app finds the API |
 

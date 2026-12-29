@@ -10,7 +10,8 @@ from sqlalchemy import text
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from botguard import __version__
-from botguard.api import bots, documents, questions, runs
+from botguard.accounts import has_accounts
+from botguard.api import accounts, bots, documents, questions, runs
 from botguard.api.deps import Db
 from botguard.config import get_settings, split_list
 from botguard.errors import UserError
@@ -36,7 +37,7 @@ def create_app() -> FastAPI:
     async def guard(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
-        # There is no login yet, so another website must not be able to act through the browser.
+        # Another website must not be able to act through a signed-in browser.
         origin = request.headers.get("origin")
         own_origin = f"{request.url.scheme}://{request.url.netloc}"
         if origin and origin.lower() != own_origin and origin.lower() not in origins:
@@ -74,8 +75,9 @@ def create_app() -> FastAPI:
         return {"status": "ok"}
 
     @app.get("/meta", tags=["system"])
-    def meta() -> Meta:
-        """Which LLM provider is in use. The privacy page shows this."""
+    def meta(session: Db) -> Meta:
+        """How this copy is set up. The privacy, sign-up and settings pages show this."""
+        accounts_exist = has_accounts(session)
         offline = settings.llm_provider == "offline"
         return Meta(
             version=__version__,
@@ -83,8 +85,11 @@ def create_app() -> FastAPI:
             llm_model=None if offline else settings.llm_model,
             checker_version=get_provider().version,
             max_upload_bytes=settings.max_upload_bytes,
+            email=settings.email,
+            has_accounts=accounts_exist,
+            sign_up_open=settings.allow_sign_up or not accounts_exist,
         )
 
-    for module in (bots, documents, questions, runs):
+    for module in (accounts, bots, documents, questions, runs):
         app.include_router(module.router)
     return app

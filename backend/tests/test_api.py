@@ -1,10 +1,13 @@
 """The main flow, from adding a bot to correcting a verdict, plus the safety rules."""
 
 import logging
+import re
 import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from conftest import ACCOUNT
+from fastapi.testclient import TestClient
 from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import delete, func, select, update
 
@@ -148,7 +151,7 @@ def test_only_one_run_at_a_time_and_stuck_runs_expire(client, sample, session) -
     session.commit()
     response = client.post(f"/bots/{sample.id}/runs")
     assert (response.status_code, response.json()["error"]["code"]) == (409, "run_active")
-    stuck.created_at = datetime.now(UTC) - timedelta(hours=2)
+    stuck.queued_at = datetime.now(UTC) - timedelta(hours=2)
     session.commit()
     assert client.post(f"/bots/{sample.id}/runs").status_code == 202
 
@@ -231,7 +234,7 @@ def test_deleting_a_bot_deletes_everything_it_had(client, sample, session) -> No
     client.post(f"/results/{run['results'][0]['id']}/feedback", json={"correct_verdict": "error"})
     assert client.delete(f"/bots/{sample.id}").status_code == 204
     for table in Base.metadata.sorted_tables:
-        if table.name != "agencies":
+        if table.name not in ("agencies", "users", "sessions"):
             assert session.scalar(select(func.count()).select_from(table)) == 0, table.name
 
 
@@ -239,21 +242,22 @@ def test_another_agencys_data_looks_missing(client, sample, session) -> None:
     run = run_sample(client, sample)
     question = client.get(f"/bots/{sample.id}/questions").json()[0]
     document = client.get(f"/bots/{sample.id}/documents").json()[0]
-    other = Agency(id=uuid.uuid4(), name="Other")
-    session.add(other)
-    session.flush()
-    for table in Base.metadata.sorted_tables:
-        if "agency_id" in table.columns:
-            session.execute(update(table).values(agency_id=other.id))
-    session.commit()
+    # A second person signs up in another browser and gets an agency of their own.
+    other = TestClient(client.app)
+    account = {**ACCOUNT, "email": "other@agency.example", "agency_name": "Other"}
+    assert other.post("/account", json=account).status_code == 201
+    theirs = other.get("/bots").json()
+    assert [bot["is_sample"] for bot in theirs] == [True]
+    assert theirs[0]["id"] != str(sample.id)
 
     bot = f"/bots/{sample.id}"
-    assert client.get("/bots").json() == []
-    for method, path, body in [
+    requests = [
         ("GET", bot, None),
+        ("PATCH", bot, {"nightly": True}),
         ("DELETE", bot, None),
         ("POST", f"{bot}/test", None),
         ("GET", f"{bot}/documents", None),
+        ("POST", f"{bot}/documents", None),
         ("GET", f"{bot}/search?q=refund", None),
         ("GET", f"{bot}/questions", None),
         ("POST", f"{bot}/questions/draft", {}),
@@ -263,8 +267,25 @@ def test_another_agencys_data_looks_missing(client, sample, session) -> None:
         ("DELETE", f"/documents/{document['id']}", None),
         ("PATCH", f"/questions/{question['id']}", {"text": "x"}),
         ("POST", f"/results/{run['results'][0]['id']}/feedback", {"correct_verdict": "error"}),
-    ]:
-        assert client.request(method, path, json=body).status_code == 404, (method, path)
+    ]
+    for method, path, body in requests:
+        upload = (method, path) == ("POST", f"{bot}/documents")
+        files = {"file": ("a.md", b"text")} if upload else None
+        response = other.request(method, path, json=body, files=files)
+        assert response.status_code == 404, (method, path)
+    # Nothing was changed or removed, and the owner can still use every one of these.
+    assert client.get(f"/runs/{run['id']}").json() == run
+    # A new route with an id in its path must be added to the list above.
+    tested = {
+        (method, re.sub(r"[0-9a-f-]{36}", "{}", path.split("?")[0])) for method, path, _ in requests
+    }
+    routes = {
+        (method.upper(), re.sub(r"{\w+}", "{}", path))
+        for path, methods in client.app.openapi()["paths"].items()
+        for method in methods
+        if "{" in path
+    }
+    assert routes == tested
 
 
 def test_other_websites_cannot_act_through_the_browser(client, sample) -> None:

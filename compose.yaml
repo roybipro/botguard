@@ -1,5 +1,5 @@
 # Runs all of BotGuard on this computer: docker compose up --build
-# Ports are published on 127.0.0.1 only, because release 1 has no login.
+# Ports are published on 127.0.0.1 only, so only this computer can open them.
 name: botguard
 
 x-backend: &backend
@@ -15,6 +15,14 @@ x-backend: &backend
     BOTGUARD_LLM_PROVIDER: ${BOTGUARD_LLM_PROVIDER:-offline}
     BOTGUARD_LLM_MODEL: ${BOTGUARD_LLM_MODEL:-claude-opus-5-6}
     ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    BOTGUARD_PUBLIC_URL: ${BOTGUARD_PUBLIC_URL:-http://localhost:3000}
+    BOTGUARD_ALLOW_SIGN_UP: ${BOTGUARD_ALLOW_SIGN_UP:-true}
+    BOTGUARD_SMTP_HOST: ${BOTGUARD_SMTP_HOST:-mailpit}
+    BOTGUARD_SMTP_PORT: ${BOTGUARD_SMTP_PORT:-1025}
+    BOTGUARD_SMTP_SECURITY: ${BOTGUARD_SMTP_SECURITY:-none}
+    BOTGUARD_SMTP_USERNAME: ${BOTGUARD_SMTP_USERNAME:-}
+    BOTGUARD_SMTP_PASSWORD: ${BOTGUARD_SMTP_PASSWORD:-}
+    BOTGUARD_EMAIL_FROM: ${BOTGUARD_EMAIL_FROM:-BotGuard <alerts@botguard.invalid>}
   volumes: [secrets:/data]
 
 services:
@@ -67,6 +75,17 @@ services:
     restart: unless-stopped
     depends_on: *ready
 
+  scheduler:
+    <<: *backend
+    command: botguard scheduler
+    restart: unless-stopped
+    depends_on: *ready
+
+  # Catches alert emails, so they can be read without an email account: http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:v1.31
+    ports: ["127.0.0.1:8025:8025"]
+
   sample-bot:
     image: botguard-backend
     build: ./backend
@@ -80,7 +99,7 @@ services:
     depends_on:
       api: { condition: service_healthy }
     healthcheck:
-      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/api/bots').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
       interval: 5s
       retries: 20
 

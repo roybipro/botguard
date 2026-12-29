@@ -2,7 +2,7 @@
 
 ![The worker runs every test outside the web request](images/architecture.png)
 
-The picture shows the full plan from the PRD. Release 1 has the web app, API, database, job queue, worker, customer bot and LLM provider. The scheduler, email service and trained checker come later.
+The picture shows the full plan from the PRD. The trained checker comes in release 3. One difference: the scheduler sends the emails, not the worker.
 
 ## Services
 
@@ -14,6 +14,8 @@ The picture shows the full plan from the PRD. Release 1 has the web app, API, da
 | `api` | FastAPI on port 8000, with interactive docs at `/docs` |
 | `worker` | Takes jobs from the `tests` queue: test runs and question drafting |
 | `document-worker` | Takes jobs from the `documents` queue, so a long file cannot delay a run |
+| `scheduler` | Every minute: starts nightly runs, retries failed ones and sends alert emails |
+| `mailpit` | A test inbox at port 8025 that catches alert emails |
 | `sample-bot` | The sample shop's chatbot |
 | `setup` | Runs once at each start: creates the encryption key, updates tables, adds the sample shop |
 | `db` | PostgreSQL with pgvector, on port 55432 |
@@ -42,6 +44,19 @@ Embedding is the slow part. On an 8-core laptop it handled about 8 long passages
 
 If a job runs twice, it skips questions that already have a result. If the worker dies, the run is marked as failed and can be started again.
 
+## A night
+
+1. A night begins at 2 am in the agency's time zone. From then on, `nightly.py` starts one run for each bot with nightly runs on. If BotGuard was off at 2 am, it starts them when it is back.
+2. The run is saved with its night, a date. The database allows one run per bot and night, so nothing can start a second.
+3. If the run fails, or every answer is an error, the same run is queued again 10 minutes later, up to 3 attempts in all. It keeps the answers it has and asks only the missing ones.
+4. A night with no approved questions is skipped. A night over the monthly check limit is saved as a failed run that says so.
+
+## An alert
+
+1. When any run finishes, `alerts.py` compares it with earlier runs by the same checker version. The score is compared with the last scored run. Each question is compared with the last time it got a verdict, and only if nobody has edited it since.
+2. If the score fell 5 points or a question that passed now fails, an alert is saved in the same step as the score, so one cannot exist without the other. A nightly run that fails for good also gets one, unless the night before failed too.
+3. The scheduler sends saved alerts within a minute. One that fails is tried every 15 minutes for a day. If the scheduler stops at the exact moment after sending, an email can arrive twice.
+
 ## Providers
 
 `llm/base.py` defines `LLMProvider`, with `version`, `draft_questions()` and `judge()`.
@@ -53,4 +68,6 @@ To add another provider, write one class with those three members and add it to 
 
 ## Data
 
-`backend/botguard/models.py` is the source of truth. The tables follow the PRD: `agencies`, `bots`, `documents`, `chunks`, `questions`, `runs`, `results` and `feedback`. `users` arrives with accounts in release 2. Until then, everything belongs to one built-in agency, returned by `current_agency()` in `api/deps.py`.
+`backend/botguard/models.py` is the source of truth. The tables follow the PRD: `agencies`, `bots`, `documents`, `chunks`, `questions`, `runs`, `results` and `feedback`, plus `sessions` for signed-in browsers and `alerts` for emails. `current_agency()` in `api/deps.py` gets the agency from the session cookie.
+
+Setup creates one built-in agency with the sample shop. The first person to sign up takes it over, along with any bots added in release 1. Everyone after that gets a new agency, and the worker adds a sample shop to it.

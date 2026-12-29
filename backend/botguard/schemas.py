@@ -3,10 +3,12 @@
 import json
 import re
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any, Literal, Self
+from zoneinfo import available_timezones
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
@@ -45,6 +47,65 @@ class Output(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+MIN_PASSWORD = 10
+
+
+def _email(value: str) -> str:
+    # A light check only. Whether the address works shows when an email is sent to it.
+    if not re.fullmatch(r"[^\s@,;:<>()\"\\]+@[^\s@,;:<>()\"\\]+\.[^\s@,;:<>()\"\\]+", value):
+        raise ValueError("Enter a valid email address.")
+    return value.lower()
+
+
+def _timezone(value: str) -> str:
+    if value not in available_timezones():
+        raise ValueError("Choose a time zone from the list, such as Asia/Dhaka.")
+    return value
+
+
+def _new_password(value: SecretStr) -> SecretStr:
+    if not MIN_PASSWORD <= len(value.get_secret_value()) <= 200:
+        raise ValueError(f"Use a password of {MIN_PASSWORD} to 200 characters.")
+    return value
+
+
+Email = Annotated[str, _short(254), AfterValidator(_email)]
+Timezone = Annotated[str, _short(64), AfterValidator(_timezone)]
+NewPassword = Annotated[SecretStr, AfterValidator(_new_password)]
+Password = Annotated[SecretStr, Field(max_length=200)]
+
+
+class SignUp(Input):
+    email: Email
+    password: NewPassword
+    agency_name: Name
+    timezone: Timezone = "UTC"
+
+
+class SignIn(Input):
+    email: Email
+    password: Password
+
+
+class AccountUpdate(Input):
+    agency_name: Name | None = None
+    timezone: Timezone | None = None
+    wants_alerts: bool | None = None
+    new_password: NewPassword | None = None
+    current_password: Password = SecretStr("")
+
+
+class DeleteAccount(Input):
+    password: Password
+
+
+class AccountOut(BaseModel):
+    email: str
+    agency_name: str
+    timezone: str
+    wants_alerts: bool
+
+
 class BotCreate(Input):
     name: Name
     url: Annotated[str, _short(2000)]
@@ -55,6 +116,7 @@ class BotCreate(Input):
     reply_path: Annotated[str, _short(200)] = "reply"
     requests_per_minute: int = Field(default=60, ge=1, le=600)
     permission_confirmed: bool
+    nightly: bool = True
 
     @field_validator("key")
     @classmethod
@@ -94,6 +156,10 @@ class BotCreate(Input):
         return self
 
 
+class BotUpdate(Input):
+    nightly: bool
+
+
 class BotOut(Output):
     """Leaves out the key on purpose. has_key says only whether one is saved."""
 
@@ -105,6 +171,7 @@ class BotOut(Output):
     reply_path: str
     requests_per_minute: int
     is_sample: bool
+    nightly: bool
     drafting_status: str
     drafting_error: str | None
     created_at: datetime
@@ -164,6 +231,7 @@ class RunOut(Output):
     total_questions: int
     checker_version: str
     error: str | None
+    night: date | None
     created_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
@@ -195,7 +263,14 @@ class ResultOut(Output):
     feedback: FeedbackOut | None
 
 
+class AlertOut(Output):
+    subject: str
+    sent_at: datetime | None
+    error: str | None
+
+
 class RunDetail(RunOut):
+    alert: AlertOut | None
     bot_name: str
     completed_questions: int
     counts: dict[Verdict, int]
@@ -208,3 +283,6 @@ class Meta(BaseModel):
     llm_model: str | None
     checker_version: str
     max_upload_bytes: int
+    email: Literal["off", "test", "on"]
+    has_accounts: bool
+    sign_up_open: bool

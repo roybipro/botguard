@@ -2,9 +2,9 @@
 
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import SecretStr
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -21,6 +21,20 @@ class Settings(BaseSettings):
     # Hosts the API answers to, and browser origins allowed to call it directly.
     allowed_hosts: str = "localhost,127.0.0.1,api,testserver"
     allowed_origins: str = ""
+
+    # Where people open the web app. Used for links in emails. An https address also makes the
+    # sign-in cookie https-only.
+    public_url: str = "http://localhost:3000"
+    # The first account can always be created. Set to false to refuse any others.
+    allow_sign_up: bool = True
+
+    # Email for alerts. No host means no email. compose.yaml uses a test inbox called mailpit.
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_security: Literal["starttls", "tls", "none"] = "starttls"
+    smtp_username: str = ""
+    smtp_password: SecretStr = SecretStr("")
+    email_from: str = "BotGuard <alerts@botguard.invalid>"
 
     # Exact host:port pairs exempt from the private-address block. Only for the sample bot.
     allowed_internal_hosts: str = ""
@@ -39,6 +53,20 @@ class Settings(BaseSettings):
     bot_timeout_seconds: float = 30.0
     bot_retries: int = 2
     run_concurrency: int = 8
+
+    @model_validator(mode="after")
+    def password_stays_private(self) -> Self:
+        if self.smtp_password.get_secret_value() and self.smtp_security == "none":
+            raise ValueError(
+                "Set BOTGUARD_SMTP_SECURITY to starttls or tls, so the email password is encrypted."
+            )
+        return self
+
+    @property
+    def email(self) -> Literal["off", "test", "on"]:
+        if not self.smtp_host:
+            return "off"
+        return "test" if self.smtp_host == "mailpit" else "on"
 
     @property
     def internal_host_set(self) -> frozenset[str]:

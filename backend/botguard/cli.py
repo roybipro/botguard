@@ -13,6 +13,9 @@ from botguard.logs import configure_logging
 def main() -> None:
     parser = argparse.ArgumentParser(prog="botguard")
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("scheduler", help="start nightly runs and send alert emails")
+    reset = commands.add_parser("reset-password", help="set a new password for an account")
+    reset.add_argument("email")
     commands.add_parser("setup", help="create the encryption key, tables and sample shop")
     for name, help_text in (("api", "run the web API"), ("sample-bot", "run the sample bot")):
         command = commands.add_parser(name, help=help_text)
@@ -27,6 +30,12 @@ def main() -> None:
 
     if args.command == "setup":
         setup()
+    elif args.command == "scheduler":
+        from botguard.nightly import run_scheduler
+
+        run_scheduler()
+    elif args.command == "reset-password":
+        reset_password(args.email)
     elif args.command == "api":
         uvicorn.run("botguard.api.app:create_app", factory=True, host=args.host, port=args.port)
     elif args.command == "sample-bot":
@@ -45,15 +54,32 @@ def setup() -> None:
 
     from botguard.crypto import encrypt
     from botguard.db import new_session
-    from botguard.sample.seed import seed_sample
+    from botguard.sample.seed import ensure_agency, seed_sample
 
     encrypt("check")  # Creates the key file if there is none, or fails now if the key is bad.
     config = Config()
     config.set_main_option("script_location", str(Path(__file__).parent.parent / "migrations"))
     command.upgrade(config, "head")
     with new_session() as session:
+        ensure_agency(session)
         added = seed_sample(session, get_settings())
     print("Sample shop added." if added else "Sample shop already there.")
+
+
+def reset_password(email: str) -> None:
+    import getpass
+
+    from botguard.accounts import set_password
+    from botguard.db import new_session
+    from botguard.schemas import MIN_PASSWORD
+
+    password = getpass.getpass("New password (it stays hidden): ")
+    if len(password) < MIN_PASSWORD:
+        sys.exit(f"Use at least {MIN_PASSWORD} characters. Nothing changed.")
+    with new_session() as session:
+        if not set_password(session, email, password):
+            sys.exit("No account has that email. Nothing changed.")
+    print("Password changed. Every browser was signed out.")
 
 
 def work(names: list[str]) -> None:

@@ -37,6 +37,7 @@ export function BotForm() {
           reply_path: text("reply_path"),
           requests_per_minute: Number(text("requests_per_minute")),
           permission_confirmed: form.get("permission") === "on",
+          nightly: form.get("nightly") === "on",
         }),
       );
     } catch (reason) {
@@ -128,6 +129,10 @@ export function BotForm() {
       <label className="check">
         <input name="permission" type="checkbox" required />I own this bot or have permission to
         test it.
+      </label>
+      <label className="check">
+        <input name="nightly" type="checkbox" defaultChecked />
+        Test it every night, once you have approved questions.
       </label>
       {error && (
         <p className="problem" role="alert">

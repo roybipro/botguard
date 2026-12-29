@@ -11,7 +11,7 @@ from botguard.bots.client import BotConnection, ask, connection_for
 from botguard.config import get_settings
 from botguard.crypto import encrypt
 from botguard.models import Bot
-from botguard.schemas import BotCreate, BotCreated, BotOut
+from botguard.schemas import BotCreate, BotCreated, BotOut, BotUpdate
 
 router = APIRouter(prefix="/bots", tags=["bots"])
 
@@ -53,6 +53,7 @@ def add_bot(body: BotCreate, session: Db, agency_id: AgencyId) -> BotCreated:
         reply_path=body.reply_path,
         requests_per_minute=body.requests_per_minute,
         permission_confirmed_at=datetime.now(UTC),
+        nightly_from=datetime.now(UTC) if body.nightly else None,
     )
     session.add(bot)
     session.commit()
@@ -61,6 +62,15 @@ def add_bot(body: BotCreate, session: Db, agency_id: AgencyId) -> BotCreated:
 
 @router.get("/{bot_id}")
 def get_bot(bot: OwnedBot) -> BotOut:
+    return BotOut.of(bot)
+
+
+@router.patch("/{bot_id}")
+def update_bot(bot: OwnedBot, body: BotUpdate, session: Db) -> BotOut:
+    """Turn nightly runs on or off. Turning them on starts with the coming night."""
+    if body.nightly != bot.nightly:
+        bot.nightly_from = datetime.now(UTC) if body.nightly else None
+        session.commit()
     return BotOut.of(bot)
 
 

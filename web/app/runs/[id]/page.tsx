@@ -50,6 +50,11 @@ export default async function RunPage({ params, searchParams }: Props) {
           : run.score !== null && `Score ${run.score}%. Checked by ${run.checker_version}.`}
       </p>
       {run.error && <p className="problem">{run.error}</p>}
+      {run.alert && (
+        <p>
+          <strong>{run.alert.subject}.</strong> {alertState(run.alert)}
+        </p>
+      )}
 
       <nav className="filters" aria-label="Filter by verdict">
         <Link href={`/runs/${run.id}`} aria-current={filter === null ? "true" : undefined}>
@@ -73,6 +78,11 @@ export default async function RunPage({ params, searchParams }: Props) {
       </ul>
     </>
   );
+}
+
+function alertState(alert: NonNullable<RunDetail["alert"]>) {
+  if (alert.sent_at) return "An email about this was sent.";
+  return alert.error ?? "An email about this has not been sent yet.";
 }
 
 function headline(run: RunDetail, wrong: number, checked: number) {

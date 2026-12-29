@@ -18,6 +18,7 @@ dependencies = [
     "redis>=8.2",
     "rq>=3.1",
     "sqlalchemy>=2.1",
+    "tzdata>=2026.6",
     "uvicorn>=0.58",
 ]
 
