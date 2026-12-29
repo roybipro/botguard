@@ -89,6 +89,9 @@ class AnthropicProvider:
     def __init__(self, settings: Settings, client: Any = None) -> None:
         self._settings = settings
         self._client = client or anthropic.Anthropic(timeout=120.0)
+        self._has_key = client is not None or any(
+            getattr(self._client, name, None) for name in ("api_key", "auth_token", "credentials")
+        )
 
     @property
     def version(self) -> str:
@@ -123,8 +126,31 @@ class AnthropicProvider:
         output_type: type[Output],
         effort: Effort,
     ) -> tuple[Output, float]:
+        if not self._has_key:
+            raise ProviderError("No API key is set. Run python3 scripts/use_claude.py to add one.")
+        cost = 0.0
+        problem = ""
+        # Now and then a reply does not fit the requested fields. Asking once more can fix that.
+        for _ in range(2):
+            try:
+                response = self._send(system, data, output_type, effort)
+            except (ValidationError, ValueError):
+                problem = "The LLM provider’s reply could not be read."
+                continue
+            cost += self._cost(response.usage)
+            if response.stop_reason == "schema_enforcement_failed":
+                problem = "The LLM provider’s reply could not be read."
+                continue
+            if response.stop_reason != "end_turn" or response.parsed_output is None:
+                raise ProviderError(f"The LLM gave no usable reply ({response.stop_reason}).")
+            return response.parsed_output, cost
+        raise ProviderError(problem)
+
+    def _send(
+        self, system: str, data: dict[str, Any], output_type: type[BaseModel], effort: Effort
+    ) -> Any:
         try:
-            response = self._client.beta.messages.parse(
+            return self._client.beta.messages.parse(
                 model=self._settings.llm_model,
                 max_tokens=16000,
                 system=system,
@@ -139,23 +165,30 @@ class AnthropicProvider:
             raise ProviderError("The LLM provider rejected BotGuard’s API key.") from error
         except anthropic.RateLimitError as error:
             raise ProviderError("The LLM provider’s rate limit was reached.") from error
+        except anthropic.NotFoundError as error:
+            raise ProviderError(
+                f"The LLM provider has no model called {self._settings.llm_model}."
+            ) from error
         except anthropic.APIStatusError as error:
+            # An empty account can come back as a plain 400, told apart only by its message.
+            if error.status_code == 402 or "credit balance" in str(error).lower():
+                raise ProviderError("The LLM provider account has no credit left.") from error
             raise ProviderError(
                 f"The LLM provider returned an error (HTTP {error.status_code})."
             ) from error
-        except anthropic.AnthropicError as error:
+        except anthropic.APIConnectionError as error:
             raise ProviderError("BotGuard could not reach the LLM provider.") from error
-        except (ValidationError, ValueError) as error:
-            raise ProviderError("The LLM provider’s reply could not be read.") from error
+        except anthropic.AnthropicError as error:
+            raise ProviderError("The LLM provider request failed.") from error
 
-        if response.stop_reason != "end_turn" or response.parsed_output is None:
-            raise ProviderError(f"The LLM gave no usable reply ({response.stop_reason}).")
-        usage = response.usage
-        cost = (
-            usage.input_tokens * self._settings.llm_input_price
-            + usage.output_tokens * self._settings.llm_output_price
-        ) / 1_000_000
-        return response.parsed_output, cost
+    def _cost(self, usage: Any) -> float:
+        return (
+            float(
+                usage.input_tokens * self._settings.llm_input_price
+                + usage.output_tokens * self._settings.llm_output_price
+            )
+            / 1_000_000
+        )
 
 
 def _passage(passage: Passage) -> dict[str, str]:
