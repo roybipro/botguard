@@ -1,0 +1,64 @@
+[project]
+name = "botguard"
+version = "0.1.0"
+description = "Tests AI chatbots against the documents they should follow."
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "alembic>=1.20",
+    "anthropic>=2.25",
+    "cryptography>=51",
+    "fastapi>=0.169",
+    "fastembed>=0.10",
+    "httpx>=0.29",
+    "pgvector>=0.5",
+    "psycopg[binary]>=3.3",
+    "pydantic-settings>=2.16",
+    "pypdf>=7.4",
+    "python-multipart>=0.0.37",
+    "redis>=8.2",
+    "rq>=3.1",
+    "sqlalchemy>=2.1",
+    "uvicorn>=0.58",
+]
+
+[project.scripts]
+botguard = "botguard.cli:main"
+
+[dependency-groups]
+dev = ["mypy>=2.5", "pytest>=9.2", "ruff>=0.17"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["botguard"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "SIM", "RUF"]
+ignore = [
+    "RUF001", # curly quotes are correct in text people read
+    "SIM905", # a split string is easier to read than a long word list
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S"]
+"migrations/versions/*" = ["E501"]
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+files = ["botguard"]
+
+[[tool.mypy.overrides]]
+module = ["rq.*", "fastembed.*", "pgvector.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q -m 'not slow'"
+markers = ["slow: takes about a minute; run with pytest -m slow"]
