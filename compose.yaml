@@ -1,0 +1,85 @@
+# Runs all of BotGuard on this computer: docker compose up --build
+# Ports are published on 127.0.0.1 only, because release 1 has no login.
+name: botguard
+
+x-backend: &backend
+  build: ./backend
+  image: botguard-backend
+  environment: &backend-env
+    BOTGUARD_DATABASE_URL: postgresql+psycopg://botguard:botguard@db:5432/botguard
+    BOTGUARD_REDIS_URL: redis://redis:6379/0
+    BOTGUARD_SECRET_KEY: ${BOTGUARD_SECRET_KEY:-}
+    BOTGUARD_SECRET_KEY_FILE: /data/secret.key
+    BOTGUARD_ALLOWED_INTERNAL_HOSTS: sample-bot:9000
+    BOTGUARD_SAMPLE_BOT_URL: http://sample-bot:9000/chat
+    BOTGUARD_LLM_PROVIDER: ${BOTGUARD_LLM_PROVIDER:-offline}
+    BOTGUARD_LLM_MODEL: ${BOTGUARD_LLM_MODEL:-claude-opus-5-6}
+    ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  volumes: [secrets:/data]
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: botguard
+      POSTGRES_PASSWORD: botguard
+    ports: ["127.0.0.1:55432:5432"]
+    volumes: [database:/var/lib/postgresql/data]
+    healthcheck:
+      test: pg_isready -U botguard -h 127.0.0.1
+      interval: 2s
+      retries: 30
+
+  redis:
+    image: redis:8-alpine
+    ports: ["127.0.0.1:56379:6379"]
+    healthcheck:
+      test: redis-cli ping
+      interval: 2s
+      retries: 30
+
+  setup:
+    <<: *backend
+    command: botguard setup
+    depends_on:
+      db: { condition: service_healthy }
+
+  api:
+    <<: *backend
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on: &ready
+      setup: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: python -c "import urllib.request as r; r.urlopen('http://localhost:8000/health')"
+      interval: 5s
+      retries: 20
+
+  worker:
+    <<: *backend
+    command: botguard worker tests
+    restart: unless-stopped
+    depends_on: *ready
+
+  document-worker:
+    <<: *backend
+    command: botguard worker documents
+    restart: unless-stopped
+    depends_on: *ready
+
+  sample-bot:
+    image: botguard-backend
+    build: ./backend
+    command: botguard sample-bot --host 0.0.0.0
+
+  web:
+    build: ./web
+    environment:
+      API_URL: http://api:8000
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on:
+      api: { condition: service_healthy }
+
+volumes:
+  database:
+  secrets:
