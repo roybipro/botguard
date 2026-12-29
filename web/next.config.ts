@@ -3,6 +3,9 @@ import type { NextConfig } from "next";
 const config: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
+  // The root AGENTS.md holds the rules. Stop `next dev` from writing a second one here.
+  agentRules: false,
+  experimental: { agentUpgrade: false },
   async headers() {
     return [
       {

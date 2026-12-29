@@ -55,6 +55,7 @@ docker compose up -d --build --wait && python3 scripts/smoke.py
 - Test behaviour through the API where possible. Tests use a real PostgreSQL and never call a paid service.
 - Change the database only with a new Alembic migration. Never edit one that is on `main`.
 - Update the matching page in `docs/` in the same change.
+- Next.js here may be newer than you know. Read the matching guide in `web/node_modules/next/dist/docs/` before you use one of its features.
 
 ## Git
 

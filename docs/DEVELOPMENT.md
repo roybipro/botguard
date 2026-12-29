@@ -36,8 +36,8 @@ This gives faster feedback than rebuilding images. Stop the Docker versions firs
 
 ```bash
 cd backend && uv run botguard setup && uv run botguard sample-bot
-cd backend && BOTGUARD_ALLOWED_INTERNAL_HOSTS=localhost:9000 uv run botguard api
-cd backend && BOTGUARD_ALLOWED_INTERNAL_HOSTS=localhost:9000 uv run botguard worker
+cd backend && BOTGUARD_ALLOWED_INTERNAL_HOSTS=127.0.0.1:9000 uv run botguard api
+cd backend && BOTGUARD_ALLOWED_INTERNAL_HOSTS=127.0.0.1:9000 uv run botguard worker
 cd web && npm run dev
 ```
 

@@ -24,7 +24,7 @@ class Settings(BaseSettings):
 
     # Exact host:port pairs exempt from the private-address block. Only for the sample bot.
     allowed_internal_hosts: str = ""
-    sample_bot_url: str = "http://localhost:9000/chat"
+    sample_bot_url: str = "http://127.0.0.1:9000/chat"
 
     llm_provider: Literal["offline", "anthropic"] = "offline"
     llm_model: str = "claude-opus-5-6"
