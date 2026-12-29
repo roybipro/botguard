@@ -1,11 +1,15 @@
 import Link from "next/link";
+import { Refresh } from "@/components/Refresh";
 import { StartRun } from "@/components/StartRun";
 import { load } from "@/lib/server";
 import type { Bot } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
-export default async function Home() {
+type Props = { searchParams: Promise<{ new?: string }> };
+
+export default async function Home({ searchParams }: Props) {
+  const isNew = (await searchParams).new !== undefined;
   const bots = await load<Bot[]>("/bots");
   const sample = bots.find((bot) => bot.is_sample);
   const own = bots.filter((bot) => !bot.is_sample);
@@ -13,6 +17,12 @@ export default async function Home() {
   return (
     <>
       <h1>Find your chatbot’s wrong answers before customers do</h1>
+      {!sample && isNew && (
+        <section className="demo">
+          <p role="status">Adding a sample shop for you to try. This takes a few seconds…</p>
+          <Refresh />
+        </section>
+      )}
       {sample && (
         <section className="demo">
           <div>

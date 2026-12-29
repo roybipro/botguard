@@ -2,7 +2,7 @@
 
 import enum
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 from pgvector.sqlalchemy import Vector
@@ -23,7 +23,8 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 EMBEDDING_DIMENSIONS = 384
 
-# Release 1 has no accounts, so everything belongs to this one agency.
+# Made by setup to hold the sample shop. The first person to sign up takes it over, along with
+# anything added before BotGuard had accounts.
 DEFAULT_AGENCY_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
 
 
@@ -87,12 +88,36 @@ class Agency(Identified, Base):
 
     name: Mapped[str] = mapped_column(String(200))
     monthly_check_limit: Mapped[int] = mapped_column(default=4500)
+    # Nightly runs start at night here, not at night on the server.
+    timezone: Mapped[str] = mapped_column(String(64), default="UTC")
 
 
 class AgencyOwned(Identified):
     agency_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("agencies.id", ondelete="CASCADE"), index=True
     )
+
+
+class User(AgencyOwned, Base):
+    __tablename__ = "users"
+
+    email: Mapped[str] = mapped_column(String(254), unique=True)
+    password_hash: Mapped[str] = mapped_column(String(200))
+    wants_alerts: Mapped[bool] = mapped_column(default=True)
+    failed_sign_ins: Mapped[int] = mapped_column(default=0)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class UserSession(AgencyOwned, Base):
+    """One signed-in browser. Holds only a hash, so a leaked table signs nobody in."""
+
+    __tablename__ = "sessions"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class Bot(AgencyOwned, Base):
@@ -112,6 +137,13 @@ class Bot(AgencyOwned, Base):
     drafting_status: Mapped[str] = mapped_column(String(20), default=DraftingStatus.IDLE)
     drafting_error: Mapped[str | None] = mapped_column(Text)
     drafting_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Null means no nightly runs. Otherwise, nights that began before this moment are skipped, so
+    # turning them on in the afternoon does not start last night's run.
+    nightly_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    @property
+    def nightly(self) -> bool:
+        return self.nightly_from is not None
 
 
 class Document(AgencyOwned, Base):
@@ -175,6 +207,8 @@ class Run(AgencyOwned, Base):
             unique=True,
             postgresql_where=text("status IN ('queued', 'running')"),
         ),
+        # Likewise one run per bot per night. Runs started by hand have no night, and nulls differ.
+        UniqueConstraint("bot_id", "night", name="uq_runs_bot_night"),
     )
 
     bot_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("bots.id", ondelete="CASCADE"), index=True)
@@ -184,6 +218,10 @@ class Run(AgencyOwned, Base):
     # Passed answers as a percentage of answers that got a verdict. Null if none did.
     score: Mapped[float | None]
     error: Mapped[str | None] = mapped_column(Text)
+    # The agency's local date for a nightly run, or null for a run started by hand.
+    night: Mapped[date | None]
+    attempts: Mapped[int] = mapped_column(default=1)
+    queued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -227,3 +265,18 @@ class Feedback(AgencyOwned, Base):
     note: Mapped[str] = mapped_column(Text, default="")
 
     result: Mapped[Result] = relationship(back_populates="feedback")
+
+
+class Alert(AgencyOwned, Base):
+    """One email about one run. Saved with the run's score, then sent by the scheduler."""
+
+    __tablename__ = "alerts"
+
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("runs.id", ondelete="CASCADE"), unique=True
+    )
+    subject: Mapped[str] = mapped_column(Text)
+    body: Mapped[str] = mapped_column(Text)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    tried_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    error: Mapped[str | None] = mapped_column(Text)

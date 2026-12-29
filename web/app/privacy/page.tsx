@@ -24,6 +24,12 @@ export default async function Privacy() {
           addresses are never sent to it.
         </p>
       )}
+      <h2>Your account</h2>
+      <p>
+        BotGuard keeps your email address to sign you in and send alerts. Your password is saved
+        only in a form that cannot be turned back into the password. One cookie keeps you signed in,
+        and there are no tracking cookies. You can delete your account in Settings.
+      </p>
       <h2>Bot keys</h2>
       <p>
         Keys are encrypted before they are saved. They are sent only to the bot they belong to, and

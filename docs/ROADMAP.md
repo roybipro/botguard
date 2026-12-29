@@ -19,9 +19,17 @@ Before calling release 1 finished: run it once with a real LLM key, label the 10
 
 ## Release 2: product
 
-Accounts, nightly runs, email alerts, run comparison, monthly report and public demo. Also from the PRD's risks: ask failed questions again, and flag results that change.
+| Feature | State |
+| --- | --- |
+| Accounts | Done. Tests check every route that takes an id against a second agency |
+| Nightly runs | Done. One run per bot per night, tried up to 3 times |
+| Alerts | Done. Tested with a local inbox only, not with a real email service |
+| Run comparison | **To do** |
+| Monthly report | **To do** |
+| Public demo | **To do**. Until then, a visitor needs an account to see the sample shop |
+| Ask failed questions again, and flag results that change | **To do**, from the PRD's risks |
 
-Where to start: replace `current_agency()` in `backend/botguard/api/deps.py`. Every route already filters by agency.
+Before anyone else can sign up on a public copy: confirm email addresses, let people reset a password by email, and limit sign-ups from one place. See [Security](SECURITY.md).
 
 ## Release 3: model and sales
 

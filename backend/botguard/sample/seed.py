@@ -95,15 +95,14 @@ def ensure_agency(session: Session) -> None:
         session.commit()
 
 
-def seed_sample(session: Session, settings: Settings) -> Bot | None:
+def seed_sample(
+    session: Session, settings: Settings, agency_id: uuid.UUID = DEFAULT_AGENCY_ID
+) -> Bot | None:
     """Add the sample bot, its documents and its approved questions, unless it is there already."""
-    ensure_agency(session)
-    if session.scalar(
-        select(Bot).where(Bot.agency_id == DEFAULT_AGENCY_ID, Bot.is_sample.is_(True))
-    ):
+    if session.scalar(select(Bot).where(Bot.agency_id == agency_id, Bot.is_sample.is_(True))):
         return None
 
-    owner = {"agency_id": DEFAULT_AGENCY_ID}
+    owner = {"agency_id": agency_id}
     bot = Bot(
         id=uuid.uuid4(),
         name="Fern & Clay (sample shop)",
