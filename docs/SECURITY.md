@@ -8,6 +8,7 @@ Release 1 has no login. Compose opens its ports to this computer only. **Do not 
 | --- | --- |
 | Testing someone else's bot | The user confirms permission for each bot. The time is saved. Questions are sent no faster than the bot's limit |
 | Leaked bot keys | Encrypted in the database, never returned by the API, never logged. A redirect to another server does not get the key |
+| Leaked LLM key | Typed at a hidden prompt and saved only in `.env`, which git ignores and only your user can read. Set a spending limit on the key as well |
 | Requests to internal systems | Private, local and reserved addresses are blocked, also after a redirect. BotGuard connects to the exact address it checked, so changing DNS in between does not help |
 | Instructions hidden in documents or answers | They reach the model only as JSON data. The model can return only fixed fields, and BotGuard's own code picks the verdict. This lowers the risk but cannot remove it |
 | Invented proof | A quote is shown only if it is really in the document |

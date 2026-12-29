@@ -1,4 +1,4 @@
-"""Command line: botguard setup | api | worker | sample-bot | evaluate FILE"""
+"""Command line: botguard setup | api | worker | sample-bot | check-llm | evaluate FILE"""
 
 import argparse
 import sys
@@ -20,6 +20,7 @@ def main() -> None:
         command.add_argument("--port", type=int, default=8000 if name == "api" else 9000)
     worker = commands.add_parser("worker", help="run background jobs")
     worker.add_argument("queues", nargs="*", help="tests, documents, or both if left out")
+    commands.add_parser("check-llm", help="send one small paid request to test the API key")
     evaluate = commands.add_parser("evaluate", help="measure the checker on labelled answers")
     evaluate.add_argument("file", type=Path)
     args = parser.parse_args()
@@ -33,6 +34,8 @@ def main() -> None:
         uvicorn.run("botguard.sample.bot:app", host=args.host, port=args.port)
     elif args.command == "worker":
         work(args.queues)
+    elif args.command == "check-llm":
+        check_llm()
     else:
         from botguard.evaluate import evaluate_file
 
@@ -67,3 +70,26 @@ def work(names: list[str]) -> None:
     # macOS can crash a forked process that uses the network, so run jobs in this one there.
     worker = SimpleWorker if sys.platform == "darwin" else Worker
     worker(queues, connection=queues[0].connection).work()
+
+
+def check_llm() -> None:
+    from botguard.llm.base import CheckRequest, Claim, Passage, ProviderError, get_provider
+
+    if get_settings().llm_provider == "offline":
+        sys.exit("BOTGUARD_LLM_PROVIDER is offline, so there is no key to check.")
+    provider = get_provider()
+    request = CheckRequest(
+        question="How many days do I have to return an item?",
+        expected_answer="7 days.",
+        bot_answer="You have 30 days to return it.",
+        evidence=[Passage("1", "refunds.md", "You can return an item within 7 days of delivery.")],
+    )
+    try:
+        judgement = provider.judge(request)
+    except ProviderError as error:
+        sys.exit(f"The check failed. {error}")
+    if judgement.claim != Claim.CONTRADICTED:
+        sys.exit(f"The key works, but {provider.version} missed an obvious mistake.")
+    print(
+        f"The key works. {provider.version} caught the test mistake for ${judgement.cost_usd:.4f}."
+    )

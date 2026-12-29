@@ -22,7 +22,7 @@ The first start downloads images and an embedding model, so it takes a few minut
 
 ## Test your own bot
 
-1. **Turn on an LLM.** The built-in rules only suit the sample shop. Copy `.env.example` to `.env`, set `BOTGUARD_LLM_PROVIDER=anthropic` and your `ANTHROPIC_API_KEY`, and start again. Each check then costs money, and text from your documents is sent to Anthropic. See [Security and privacy](docs/SECURITY.md).
+1. **Turn on an LLM.** The built-in rules only suit the sample shop. Create a [Claude API key](https://platform.claude.com/settings/keys), run `python3 scripts/use_claude.py` and paste the key when asked. The script tests the key, saves it in `.env` on your computer and restarts BotGuard. Each check then costs money, and text from your documents is sent to Anthropic. Add `--off` to go back. See [Security and privacy](docs/SECURITY.md).
 2. **Add the bot** by entering its web API address and key. BotGuard sends a test message first.
 3. **Upload the documents** it should follow, as PDF, Markdown or text.
 4. **Draft questions**, then approve, edit or reject each one.

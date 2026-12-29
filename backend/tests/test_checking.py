@@ -1,4 +1,5 @@
 import json
+import os
 from types import SimpleNamespace
 
 import anthropic
@@ -59,10 +60,11 @@ def test_proof_is_always_text_from_the_document() -> None:
 
 class FakeMessages:
     def __init__(self, response) -> None:
-        self.response, self.sent = response, None
+        self.response, self.sent, self.calls = response, None, 0
 
     def parse(self, **request):
         self.sent = request
+        self.calls += 1
         if isinstance(self.response, Exception):
             raise self.response
         output = self.response.get("output")
@@ -114,6 +116,41 @@ def test_llm_failures_become_safe_messages(response) -> None:
     with pytest.raises(ProviderError) as caught:
         llm.judge(CheckRequest("Q?", "7 days", "30", [PASSAGE]))
     assert "document text" not in str(caught.value)
+
+
+def test_a_reply_that_does_not_fit_is_asked_for_once_more() -> None:
+    llm, messages = provider({"stop": "schema_enforcement_failed"})
+    with pytest.raises(ProviderError):
+        llm.judge(CheckRequest("Q?", "7 days", "30", [PASSAGE]))
+    assert messages.calls == 2
+
+
+@pytest.mark.parametrize(
+    ("status", "kind", "message", "expected"),
+    [
+        (400, "invalid_request_error", "Your credit balance is too low.", "no credit left"),
+        (402, "billing_error", "Payment problem.", "no credit left"),
+        (401, "authentication_error", "invalid x-api-key", "rejected BotGuard’s API key"),
+        (404, "not_found_error", "model: x", "no model called"),
+        (400, "invalid_request_error", "Something else.", "HTTP 400"),
+    ],
+)
+def test_account_problems_say_what_to_fix(fake_bot, status, kind, message, expected) -> None:
+    body = {"type": "error", "error": {"type": kind, "message": message}}
+    fake_bot.reply = lambda _: fake_bot.json(body, status)
+    client = anthropic.Anthropic(
+        api_key="test-key", base_url=f"http://{fake_bot.host}", max_retries=0
+    )
+    with pytest.raises(ProviderError, match=expected):
+        AnthropicProvider(Settings(), client).judge(CheckRequest("Q?", "7", "30", [PASSAGE]))
+
+
+def test_a_missing_key_says_how_to_add_one(monkeypatch, tmp_path) -> None:
+    for name in [name for name in os.environ if name.startswith("ANTHROPIC_")]:
+        monkeypatch.delenv(name)
+    monkeypatch.setenv("HOME", str(tmp_path))  # Ignore any sign-in saved on this computer.
+    with pytest.raises(ProviderError, match="No API key is set"):
+        AnthropicProvider(Settings()).judge(CheckRequest("Q?", "7", "30", [PASSAGE]))
 
 
 def test_evaluation_measures_flagged_answers(tmp_path) -> None:

@@ -43,6 +43,12 @@ cd web && npm run dev
 
 Use a separate database for this if you have also run the full Docker setup. That setup saved the sample bot's Docker address, and its encryption key is in a Docker volume. Create one with `createdb` as above and set `BOTGUARD_DATABASE_URL` on every `botguard` command.
 
+## Use Claude
+
+`python3 scripts/use_claude.py` asks for an API key at a hidden prompt, tests it with one small paid request, saves it in `.env` and restarts BotGuard. `--off` removes it. Without Docker, set `BOTGUARD_LLM_PROVIDER` and `ANTHROPIC_API_KEY` yourself and run `uv run botguard check-llm`.
+
+To use a different Claude model, set `BOTGUARD_LLM_MODEL` in `.env`, set its two prices, and restart.
+
 ## Change the database
 
 Edit `models.py`, then from `backend/`:
